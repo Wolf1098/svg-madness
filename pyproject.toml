@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "svg-madness"
+version = "0.1.0"
+description = "An SVG-native geometric reasoning, analysis, and precision editing engine."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+svg-madness = "svg_madness.cli:main"
+svg-madness-mcp = "svg_madness.mcp_server:main"
+svg-cleanup-mcp = "svg_madness.cleanup_mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

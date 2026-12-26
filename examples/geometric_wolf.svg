@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="400" height="400">
+  <style>
+    .fur-dark { fill: #334155; stroke: #0f172a; stroke-width: 1.5; }
+    .fur-mid { fill: #64748b; stroke: #0f172a; stroke-width: 1.5; }
+    .fur-light { fill: #cbd5e1; stroke: #0f172a; stroke-width: 1.5; }
+    .eye { fill: #f59e0b; }
+    .nose { fill: #0f172a; }
+  </style>
+  <g id="wolf_head">
+    <!-- Left and right ears -->
+    <polygon id="ear_left" class="fur-dark" points="45,75 55,20 85,55"/>
+    <polygon id="ear_right" class="fur-dark" points="155,75 145,20 115,55"/>
+    <!-- Cranium / brow -->
+    <polygon id="forehead" class="fur-mid" points="45,75 85,55 115,55 155,75 135,125 65,125"/>
+    <!-- Cheeks -->
+    <polygon id="cheek_left" class="fur-light" points="45,75 65,125 82,145"/>
+    <polygon id="cheek_right" class="fur-light" points="155,75 135,125 118,145"/>
+    <!-- Snout & nose -->
+    <polygon id="muzzle" class="fur-light" points="82,145 100,115 118,145 100,170"/>
+    <polygon id="nose" class="nose" points="92,155 108,155 100,168"/>
+    <!-- Symmetric eyes -->
+    <circle id="eye_left" class="eye" cx="76" cy="94" r="6"/>
+    <circle id="eye_right" class="eye" cx="124" cy="94" r="6"/>
+  </g>
+</svg>

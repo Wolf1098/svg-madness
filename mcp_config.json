@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "svg-madness": {
+      "command": "uvx",
+      "args": ["--from", "svg-madness", "svg-madness-mcp"]
+    },
+    "svg-vector-cleanup": {
+      "command": "uvx",
+      "args": ["--from", "svg-madness", "svg-cleanup-mcp"]
+    }
+  }
+}

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 260" width="420" height="260">
+  <style>
+    .node { fill: #e0f2fe; stroke: #0284c7; stroke-width: 2; }
+    .wire { stroke: #475569; stroke-width: 2; fill: none; }
+  </style>
+  <!-- 2x3 grid of nodes -->
+  <rect id="n1" class="node" x="30" y="30" width="60" height="40" rx="6"/>
+  <rect id="n2" class="node" x="150" y="30" width="60" height="40" rx="6"/>
+  <rect id="n3" class="node" x="270" y="30" width="60" height="40" rx="6"/>
+  <rect id="n4" class="node" x="30" y="130" width="60" height="40" rx="6"/>
+  <rect id="n5" class="node" x="150" y="130" width="60" height="40" rx="6"/>
+  <rect id="n6" class="node" x="270" y="130" width="60" height="40" rx="6"/>
+  <!-- Connectors -->
+  <line id="c12" class="wire" x1="90" y1="50" x2="150" y2="50"/>
+  <line id="c23" class="wire" x1="210" y1="50" x2="270" y2="50"/>
+  <line id="c14" class="wire" x1="60" y1="70" x2="60" y2="130"/>
+  <line id="c25" class="wire" x1="180" y1="70" x2="180" y2="130"/>
+</svg>

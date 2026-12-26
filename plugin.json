@@ -1,0 +1,12 @@
+{
+  "name": "svg-madness",
+  "version": "0.1.0",
+  "description": "SVG geometric reasoning, analysis, precision editing, and vector cleanup via MCP servers and agent skills.",
+  "author": "tyell",
+  "repository": "https://github.com/wolf1098/svg-madness",
+  "suggestedPrompts": [
+    "Analyze this SVG and report geometric relations between shapes",
+    "Clean up this traced vector path — remove noise and simplify",
+    "Edit this SVG: move the circle so it is tangent to the rectangle"
+  ]
+}
