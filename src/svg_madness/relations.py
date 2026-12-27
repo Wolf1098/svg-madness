@@ -93,7 +93,12 @@ class PairRelation:
         }
 
 
-def analyze_pair(a: SVGShapeNode, b: SVGShapeNode, tol: float = 0.5) -> PairRelation:
+def analyze_pair(
+    a: SVGShapeNode,
+    b: SVGShapeNode,
+    tol: float = 0.5,
+    exact_curves: bool = True,
+) -> PairRelation:
     """Compute exact topological, alignment, and relative-position relationships between a and b."""
     ba, bb = a.bbox, b.bbox
     ca, cb = a.centroid, b.centroid
@@ -141,28 +146,48 @@ def analyze_pair(a: SVGShapeNode, b: SVGShapeNode, tol: float = 0.5) -> PairRela
     ov_area = 0.0
     iou_val = 0.0
     if ba and bb and ba.overlaps(bb, tol=tol):
-        hits = intersect_paths(a.world_path, b.world_path)
-        inter_count = len(hits)
-        if _path_contains_path(a, b, tol=max(tol, 1e-2)):
-            topology = "contains"
-            ov_area = b.area
-            iou_val = b.area / max(a.area, EPS)
-        elif _path_contains_path(b, a, tol=max(tol, 1e-2)):
-            topology = "contained_by"
-            ov_area = a.area
-            iou_val = a.area / max(b.area, EPS)
-        elif inter_count > 0:
-            # Distinguish tangent touching vs crossing overlap by checking interior points
-            a_pts = _sample_boundary_points(a, max_per_seg=4)
-            b_pts = _sample_boundary_points(b, max_per_seg=4)
-            a_in_b = any(point_in_path(p, b.world_path) and distance_point_to_path(p, b.world_path) > tol for p in a_pts)
-            b_in_a = any(point_in_path(p, a.world_path) and distance_point_to_path(p, a.world_path) > tol for p in b_pts)
-            if a_in_b or b_in_a or inter_count >= 2:
-                topology = "overlaps"
-                ov_area = overlap_area(a.world_path, b.world_path)
-                iou_val = overlap_iou(a.world_path, b.world_path)
+        if not exact_curves:
+            # Broad-phase LOD mode for dense traced paths: use bbox containment/overlap without O(M^2) curve intersection
+            if ba.contains_bbox(bb, tol=tol) and a.area >= b.area:
+                topology = "contains"
+                ov_area = b.area
+                iou_val = b.area / max(a.area, EPS)
+            elif bb.contains_bbox(ba, tol=tol) and b.area >= a.area:
+                topology = "contained_by"
+                ov_area = a.area
+                iou_val = a.area / max(b.area, EPS)
             else:
-                topology = "touches"
+                topology = "overlaps"
+                ix0 = max(ba.min_x, bb.min_x)
+                iy0 = max(ba.min_y, bb.min_y)
+                ix1 = min(ba.max_x, bb.max_x)
+                iy1 = min(ba.max_y, bb.max_y)
+                ov_area = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+                union_area = max(ba.area + bb.area - ov_area, EPS)
+                iou_val = ov_area / union_area
+        else:
+            hits = intersect_paths(a.world_path, b.world_path)
+            inter_count = len(hits)
+            if _path_contains_path(a, b, tol=max(tol, 1e-2)):
+                topology = "contains"
+                ov_area = b.area
+                iou_val = b.area / max(a.area, EPS)
+            elif _path_contains_path(b, a, tol=max(tol, 1e-2)):
+                topology = "contained_by"
+                ov_area = a.area
+                iou_val = a.area / max(b.area, EPS)
+            elif inter_count > 0:
+                # Distinguish tangent touching vs crossing overlap by checking interior points
+                a_pts = _sample_boundary_points(a, max_per_seg=4)
+                b_pts = _sample_boundary_points(b, max_per_seg=4)
+                a_in_b = any(point_in_path(p, b.world_path) and distance_point_to_path(p, b.world_path) > tol for p in a_pts)
+                b_in_a = any(point_in_path(p, a.world_path) and distance_point_to_path(p, a.world_path) > tol for p in b_pts)
+                if a_in_b or b_in_a or inter_count >= 2:
+                    topology = "overlaps"
+                    ov_area = overlap_area(a.world_path, b.world_path)
+                    iou_val = overlap_iou(a.world_path, b.world_path)
+                else:
+                    topology = "touches"
 
     return PairRelation(
         a_id=a.node_id,
@@ -481,13 +506,25 @@ class SceneAnalysis:
         }
 
 
-def analyze_scene(doc: SVGDocument, tol: float = 0.5) -> SceneAnalysis:
+def should_analyze_relations(doc: SVGDocument, max_shapes: int = 100) -> bool:
+    """Return True if automatic pairwise scene relation analysis is within shape-count budget."""
+    return len(doc.shapes) <= max_shapes
+
+
+def analyze_scene(
+    doc: SVGDocument,
+    tol: float = 0.5,
+    exact_curves: bool | None = None,
+) -> SceneAnalysis:
     """Analyze pairwise relationships, alignment, symmetry, containment, and composition."""
     shapes = doc.shapes
+    if exact_curves is None:
+        total_segs = sum(len(s.world_path.segments) for s in shapes)
+        exact_curves = total_segs <= 5000
     pairs: list[PairRelation] = []
     for i in range(len(shapes)):
         for j in range(i + 1, len(shapes)):
-            pairs.append(analyze_pair(shapes[i], shapes[j], tol=tol))
+            pairs.append(analyze_pair(shapes[i], shapes[j], tol=tol, exact_curves=exact_curves))
 
     # Alignment groups (buckets by coordinate within tol)
     alignment_axes = ("left", "right", "top", "bottom", "center_x", "center_y")

@@ -20,7 +20,7 @@ from .geometry import (
 )
 from .parser import parse_svg
 from .path import SVGPath
-from .relations import analyze_pair
+from .relations import analyze_pair, should_analyze_relations
 from .report import build_scene_report, format_report_summary
 
 
@@ -87,6 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     p_inspect.add_argument("source", help="Path to SVG file or '-' for stdin.")
     p_inspect.add_argument("--json", action="store_true", help="Output structured JSON.")
     p_inspect.add_argument("--tol", type=float, default=0.5, help="Spatial tolerance (default 0.5).")
+    rel_grp = p_inspect.add_mutually_exclusive_group()
+    rel_grp.add_argument("--relations", dest="include_relations", action="store_true", default=None, help="Force O(N^2) pairwise relation analysis even for >100 shapes.")
+    rel_grp.add_argument("--no-relations", dest="include_relations", action="store_false", help="Skip pairwise relation analysis.")
 
     # path
     p_path = sub.add_parser("path", help="Analyze a raw SVG path d-string directly.")
@@ -133,10 +136,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "inspect":
         doc = parse_svg(_read_svg_input(args.source))
+        inc_rel = should_analyze_relations(doc) if args.include_relations is None else args.include_relations
         if args.json:
-            print(json.dumps(build_scene_report(doc, tol=args.tol), indent=2))
+            print(json.dumps(build_scene_report(doc, tol=args.tol, include_relations=inc_rel), indent=2))
         else:
-            print(format_report_summary(doc, tol=args.tol))
+            print(format_report_summary(doc, tol=args.tol, include_relations=inc_rel))
+            if args.include_relations is None and not inc_rel:
+                print(
+                    f"\n(Skipped O(N^2) relation analysis for {len(doc.shapes)} shapes; "
+                    f"pass --relations to force.)"
+                )
         return 0
 
     if args.command == "path":

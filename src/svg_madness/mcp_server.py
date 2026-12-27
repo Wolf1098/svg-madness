@@ -11,7 +11,7 @@ from .cli import analyze_d_string
 from .editor import SVGEditor
 from .geometry import intersect_paths
 from .parser import parse_svg
-from .relations import analyze_pair
+from .relations import analyze_pair, should_analyze_relations
 from .report import build_scene_report, format_report_summary, validate_document
 
 _TOOLS: list[dict[str, Any]] = [
@@ -186,7 +186,7 @@ def _call_tool(name: str, args: dict[str, Any]) -> str:
         tol = float(args.get("tol", 0.5))
         inc_rel = args.get("include_relations")
         if inc_rel is None:
-            inc_rel = len(doc.shapes) <= 100
+            inc_rel = should_analyze_relations(doc)
         if args.get("format") == "summary":
             return format_report_summary(doc, tol=tol, include_relations=bool(inc_rel))
         return json.dumps(build_scene_report(doc, tol=tol, include_relations=bool(inc_rel)), indent=2)
