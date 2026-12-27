@@ -29,6 +29,33 @@ _GL16_NODES_WEIGHTS: tuple[tuple[float, float], ...] = (
     (0.9894009349916499, 0.0271524594117541),
 )
 
+# Pre-mapped [0, 1] Gauss-Legendre (t, half_weight) tables for adaptive/exact quadrature
+_GL16_UNIT: tuple[tuple[float, float], ...] = tuple((0.5 * (n + 1.0), 0.5 * w) for n, w in _GL16_NODES_WEIGHTS)
+
+# Exact up to polynomial degree 5 (QuadraticBezier area/moments)
+_GL3_UNIT: tuple[tuple[float, float], ...] = (
+    (0.5 * (1.0 - 0.7745966692414834), 0.5 * 0.5555555555555556),
+    (0.5, 0.5 * 0.8888888888888888),
+    (0.5 * (1.0 + 0.7745966692414834), 0.5 * 0.5555555555555556),
+)
+
+# Exact up to polynomial degree 7 (fast adaptive arc-length for low-curvature cubics/quadratics)
+_GL4_UNIT: tuple[tuple[float, float], ...] = (
+    (0.5 * (1.0 - 0.8611363115940526), 0.5 * 0.3478548451374538),
+    (0.5 * (1.0 - 0.3399810435848563), 0.5 * 0.6521451548625461),
+    (0.5 * (1.0 + 0.3399810435848563), 0.5 * 0.6521451548625461),
+    (0.5 * (1.0 + 0.8611363115940526), 0.5 * 0.3478548451374538),
+)
+
+# Exact up to polynomial degree 9 (CubicBezier area/moments have degree <= 8)
+_GL5_UNIT: tuple[tuple[float, float], ...] = (
+    (0.5 * (1.0 - 0.9061798459386640), 0.5 * 0.2369268850561891),
+    (0.5 * (1.0 - 0.5384693101056831), 0.5 * 0.4786286704993665),
+    (0.5, 0.5 * 0.5688888888888889),
+    (0.5 * (1.0 + 0.5384693101056831), 0.5 * 0.4786286704993665),
+    (0.5 * (1.0 + 0.9061798459386640), 0.5 * 0.2369268850561891),
+)
+
 
 def _solve_quadratic_real(a: float, b: float, c: float) -> list[float]:
     """Solve a*t^2 + b*t + c = 0 for real roots."""
@@ -85,14 +112,80 @@ def _solve_cubic_real(a: float, b: float, c: float, d: float) -> list[float]:
 
 
 def segment_length(seg: Segment) -> float:
-    """Compute exact or machine-precision arc length of a segment."""
+    """Compute exact or adaptive-precision arc length of a segment."""
     if isinstance(seg, LineSegment):
-        return seg.start.distance_to(seg.end)
+        return math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y)
+
+    if isinstance(seg, QuadraticBezier):
+        p0, p1, p2 = seg.start, seg.control, seg.end
+        cx = p2.x - p0.x
+        cy = p2.y - p0.y
+        chord = math.hypot(cx, cy)
+        if chord <= 1e-12:
+            dev = math.hypot(p1.x - p0.x, p1.y - p0.y)
+            if dev <= 1e-12:
+                return 0.0
+            table = _GL16_UNIT
+        else:
+            dev = abs((p1.x - p0.x) * cy - (p1.y - p0.y) * cx) / chord
+            if dev <= 1e-5 * max(1.0, chord):
+                return chord
+            table = _GL4_UNIT if dev <= 0.05 * max(1.0, chord) else _GL16_UNIT
+        ax = 2.0 * (p1.x - p0.x)
+        ay = 2.0 * (p1.y - p0.y)
+        bx = 2.0 * (p2.x - p1.x)
+        by = 2.0 * (p2.y - p1.y)
+        total = 0.0
+        for t, hw in table:
+            u = 1.0 - t
+            dx = u * ax + t * bx
+            dy = u * ay + t * by
+            total += hw * math.hypot(dx, dy)
+        return total
+
+    if isinstance(seg, CubicBezier):
+        p0, p1, p2, p3 = seg.start, seg.control1, seg.control2, seg.end
+        cx = p3.x - p0.x
+        cy = p3.y - p0.y
+        chord = math.hypot(cx, cy)
+        if chord <= 1e-12:
+            dev = max(math.hypot(p1.x - p0.x, p1.y - p0.y), math.hypot(p2.x - p0.x, p2.y - p0.y))
+            if dev <= 1e-12:
+                return 0.0
+            table = _GL16_UNIT
+        else:
+            d1 = abs((p1.x - p0.x) * cy - (p1.y - p0.y) * cx) / chord
+            d2 = abs((p2.x - p0.x) * cy - (p2.y - p0.y) * cx) / chord
+            dev = d1 if d1 >= d2 else d2
+            if dev <= 1e-5 * max(1.0, chord):
+                # Also verify control points lie within [0, chord] projection (no foldback)
+                dot1 = (p1.x - p0.x) * cx + (p1.y - p0.y) * cy
+                dot2 = (p2.x - p0.x) * cx + (p2.y - p0.y) * cy
+                c2 = chord * chord
+                if 0.0 <= dot1 <= c2 and 0.0 <= dot2 <= c2:
+                    return chord
+            table = _GL4_UNIT if dev <= 0.05 * max(1.0, chord) else _GL16_UNIT
+        ax = 3.0 * (p1.x - p0.x)
+        ay = 3.0 * (p1.y - p0.y)
+        bx = 3.0 * (p2.x - p1.x)
+        by = 3.0 * (p2.y - p1.y)
+        dx_c = 3.0 * (p3.x - p2.x)
+        dy_c = 3.0 * (p3.y - p2.y)
+        total = 0.0
+        for t, hw in table:
+            u = 1.0 - t
+            uu = u * u
+            tt = t * t
+            ut2 = 2.0 * u * t
+            vx = uu * ax + ut2 * bx + tt * dx_c
+            vy = uu * ay + ut2 * by + tt * dy_c
+            total += hw * math.hypot(vx, vy)
+        return total
+
     total = 0.0
-    for node, weight in _GL16_NODES_WEIGHTS:
-        t = 0.5 * (node + 1.0)
-        total += weight * seg.derivative_at(t).norm()
-    return 0.5 * total
+    for t, hw in _GL16_UNIT:
+        total += hw * seg.derivative_at(t).norm()
+    return total
 
 
 def subpath_length(sp: Subpath) -> float:
@@ -323,21 +416,77 @@ def _segment_area_moment(seg: Segment) -> tuple[float, float, float]:
         my6 = -(x1 - x0) * (y0 * y0 + y0 * y1 + y1 * y1)
         return (cross, mx6, my6)
 
+    if isinstance(seg, QuadraticBezier):
+        p0, p1, p2 = seg.start, seg.control, seg.end
+        x0, y0 = p0.x, p0.y
+        x1, y1 = p1.x, p1.y
+        x2, y2 = p2.x, p2.y
+        ax = 2.0 * (x1 - x0)
+        ay = 2.0 * (y1 - y0)
+        bx = 2.0 * (x2 - x1)
+        by = 2.0 * (y2 - y1)
+        a2 = 0.0
+        mx6 = 0.0
+        my6 = 0.0
+        # Degree <= 5 integrand: 3-point Gauss-Legendre is mathematically exact
+        for t, hw in _GL3_UNIT:
+            u = 1.0 - t
+            uu = u * u
+            ut2 = 2.0 * u * t
+            tt = t * t
+            px = uu * x0 + ut2 * x1 + tt * x2
+            py = uu * y0 + ut2 * y1 + tt * y2
+            dpx = u * ax + t * bx
+            dpy = u * ay + t * by
+            a2 += hw * (px * dpy - py * dpx)
+            mx6 += hw * (3.0 * px * px * dpy)
+            my6 += hw * (-3.0 * py * py * dpx)
+        return (a2, mx6, my6)
+
+    if isinstance(seg, CubicBezier):
+        p0, p1, p2, p3 = seg.start, seg.control1, seg.control2, seg.end
+        x0, y0 = p0.x, p0.y
+        x1, y1 = p1.x, p1.y
+        x2, y2 = p2.x, p2.y
+        x3, y3 = p3.x, p3.y
+        ax = 3.0 * (x1 - x0)
+        ay = 3.0 * (y1 - y0)
+        bx = 3.0 * (x2 - x1)
+        by = 3.0 * (y2 - y1)
+        cx = 3.0 * (x3 - x2)
+        cy = 3.0 * (y3 - y2)
+        a2 = 0.0
+        mx6 = 0.0
+        my6 = 0.0
+        # Degree <= 8 integrand: 5-point Gauss-Legendre is mathematically exact
+        for t, hw in _GL5_UNIT:
+            u = 1.0 - t
+            uu = u * u
+            tt = t * t
+            ut2 = 2.0 * u * t
+            b0 = uu * u
+            b1 = 3.0 * uu * t
+            b2 = 3.0 * u * tt
+            b3 = tt * t
+            px = b0 * x0 + b1 * x1 + b2 * x2 + b3 * x3
+            py = b0 * y0 + b1 * y1 + b2 * y2 + b3 * y3
+            dpx = uu * ax + ut2 * bx + tt * cx
+            dpy = uu * ay + ut2 * by + tt * cy
+            a2 += hw * (px * dpy - py * dpx)
+            mx6 += hw * (3.0 * px * px * dpy)
+            my6 += hw * (-3.0 * py * py * dpx)
+        return (a2, mx6, my6)
+
     a2 = 0.0
     mx6 = 0.0
     my6 = 0.0
-    for node, weight in _GL16_NODES_WEIGHTS:
-        t = 0.5 * (node + 1.0)
+    for t, hw in _GL16_UNIT:
         p = seg.point_at(t)
         dp = seg.derivative_at(t)
-        # Green's theorem:
-        # 2*A = int (x dy - y dx) = int (x y' - y x') dt
-        # 6*Mx = 3 * int x^2 dy = 3 * int x^2 y' dt
-        # 6*My = -3 * int y^2 dx = -3 * int y^2 x' dt
-        a2 += weight * (p.x * dp.y - p.y * dp.x)
-        mx6 += weight * (3.0 * p.x * p.x * dp.y)
-        my6 += weight * (-3.0 * p.y * p.y * dp.x)
-    return (0.5 * a2, 0.5 * mx6, 0.5 * my6)
+        a2 += hw * (p.x * dp.y - p.y * dp.x)
+        mx6 += hw * (3.0 * p.x * p.x * dp.y)
+        my6 += hw * (-3.0 * p.y * p.y * dp.x)
+    return (a2, mx6, my6)
 
 
 def subpath_signed_area(sp: Subpath) -> float:
@@ -356,26 +505,29 @@ def path_area(path: SVGPath) -> float:
     return abs(sum(subpath_signed_area(sp) for sp in path.subpaths))
 
 
-def path_centroid(path: SVGPath) -> Point | None:
-    """Exact area centroid of closed path, or length-weighted centroid if zero area."""
+def path_area_and_centroid(path: SVGPath) -> tuple[float, Point | None]:
+    """Compute net area and centroid in a single pass over path subpaths."""
     a2_sum = 0.0
     mx6_sum = 0.0
     my6_sum = 0.0
     for sp in path.subpaths:
-        segs = list(sp.segments)
+        segs = sp.segments
         if not segs:
             continue
-        if not sp.end.almost_equal(sp.start, tol=1e-9):
-            segs.append(LineSegment(sp.end, sp.start, is_close=True))
         for s in segs:
             da2, dmx6, dmy6 = _segment_area_moment(s)
             a2_sum += da2
             mx6_sum += dmx6
             my6_sum += dmy6
+        if not sp.end.almost_equal(sp.start, tol=1e-9):
+            da2, dmx6, dmy6 = _segment_area_moment(LineSegment(sp.end, sp.start, is_close=True))
+            a2_sum += da2
+            mx6_sum += dmx6
+            my6_sum += dmy6
 
     if abs(a2_sum) > 1e-9:
-        area = 0.5 * a2_sum
-        return Point(mx6_sum / (6.0 * area), my6_sum / (6.0 * area))
+        signed_area = 0.5 * a2_sum
+        return (abs(signed_area), Point(mx6_sum / (6.0 * signed_area), my6_sum / (6.0 * signed_area)))
 
     # Fallback: length-weighted centroid for open strokes / zero-area paths
     total_len = 0.0
@@ -390,10 +542,15 @@ def path_centroid(path: SVGPath) -> Point | None:
                 sy += mid.y * l
                 total_len += l
     if total_len > EPS:
-        return Point(sx / total_len, sy / total_len)
+        return (0.0, Point(sx / total_len, sy / total_len))
     if path.subpaths:
-        return path.subpaths[0].start
-    return None
+        return (0.0, path.subpaths[0].start)
+    return (0.0, None)
+
+
+def path_centroid(path: SVGPath) -> Point | None:
+    """Exact area centroid of closed path, or length-weighted centroid if zero area."""
+    return path_area_and_centroid(path)[1]
 
 
 def _flatten_segment(seg: Segment, tol: float = 0.05) -> list[Point]:

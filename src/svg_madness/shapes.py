@@ -510,7 +510,11 @@ def _check_rounded_rectangle(sp: Subpath, area: float, perimeter: float) -> Shap
     )
 
 
-def classify_subpath(sp: Subpath) -> ShapeClassification:
+def classify_subpath(
+    sp: Subpath,
+    area: float | None = None,
+    length: float | None = None,
+) -> ShapeClassification:
     """Classify a single Subpath into a deterministic geometric shape."""
     segs = [s for s in sp.segments if segment_length(s) > EPS]
     if not segs:
@@ -518,7 +522,8 @@ def classify_subpath(sp: Subpath) -> ShapeClassification:
 
     sp_clean = Subpath(start=sp.start, segments=tuple(segs), closed=sp.closed)
     sub_path_obj = SVGPath(subpaths=(sp_clean,))
-    length = subpath_length(sp_clean)
+    if length is None:
+        length = subpath_length(sp_clean)
 
     # Open subpaths
     if not sp.closed:
@@ -563,7 +568,8 @@ def classify_subpath(sp: Subpath) -> ShapeClassification:
         )
 
     # Closed subpath
-    area = path_area(sub_path_obj)
+    if area is None:
+        area = path_area(sub_path_obj)
     if (circ := _check_arc_circle_or_ellipse(sp_clean, area, length)) is not None:
         return circ
     if (bez := _check_bezier_circle_or_ellipse(sp_clean, area, length)) is not None:
@@ -576,7 +582,11 @@ def classify_subpath(sp: Subpath) -> ShapeClassification:
         return _classify_polygon(poly_pts, area, length)
 
     # Curved closed loop — check if it is a traced/noisy approximation of a circle, ellipse, rect/square, or triangle
-    poly_approx = path_to_polygons(sub_path_obj, flatness=0.25)[0]
+    xs_rough = [sp_clean.start.x] + [s.end.x for s in segs]
+    ys_rough = [sp_clean.start.y] + [s.end.y for s in segs]
+    rough_span = max(max(xs_rough) - min(xs_rough), max(ys_rough) - min(ys_rough))
+    adaptive_flatness = max(0.25, 0.005 * rough_span)
+    poly_approx = path_to_polygons(sub_path_obj, flatness=adaptive_flatness)[0]
     if len(poly_approx) > 1 and poly_approx[-1].almost_equal(poly_approx[0], tol=1e-6):
         poly_approx.pop()
 
@@ -634,28 +644,59 @@ def classify_subpath(sp: Subpath) -> ShapeClassification:
                     },
                 )
 
-        # 3) Traced oriented rectangle / square using minimum-area bounding box of convex hull
+        # 3) Traced oriented rectangle / square using O(H) rotating calipers on convex hull
         from .boolean import convex_hull
 
         hull = convex_hull(poly_approx)
         if len(hull) >= 3:
-            best_box: tuple[float, float, float, float, float] | None = None
-            for idx in range(len(hull)):
-                edge = hull[(idx + 1) % len(hull)] - hull[idx]
-                el = edge.norm()
+            best_box: tuple[float, float, float, float] | None = None
+            n_h = len(hull)
+            # Ensure CCW order for rotating calipers
+            signed_h = sum(
+                hull[k].x * hull[(k + 1) % n_h].y - hull[(k + 1) % n_h].x * hull[k].y
+                for k in range(n_h)
+            )
+            if signed_h < 0:
+                hull = list(reversed(hull))
+
+            j_top = 1
+            j_right = 1
+            j_left = 1
+            for idx in range(n_h):
+                p0 = hull[idx]
+                p1 = hull[(idx + 1) % n_h]
+                ex, ey = p1.x - p0.x, p1.y - p0.y
+                el = math.hypot(ex, ey)
                 if el <= EPS:
                     continue
-                ang = math.atan2(edge.y, edge.x)
-                ca, sa = math.cos(ang), math.sin(ang)
-                xs = [ca * p.x + sa * p.y for p in hull]
-                ys = [-sa * p.x + ca * p.y for p in hull]
-                w = max(xs) - min(xs)
-                h = max(ys) - min(ys)
+                ux, uy = ex / el, ey / el  # edge unit tangent
+                nx, ny = -uy, ux           # inward normal (CCW)
+
+                def proj_u(pt: Point) -> float:
+                    return (pt.x - p0.x) * ux + (pt.y - p0.y) * uy
+
+                def proj_n(pt: Point) -> float:
+                    return (pt.x - p0.x) * nx + (pt.y - p0.y) * ny
+
+                if idx == 0:
+                    j_top = max(range(n_h), key=lambda k: proj_n(hull[k]))
+                    j_right = max(range(n_h), key=lambda k: proj_u(hull[k]))
+                    j_left = min(range(n_h), key=lambda k: proj_u(hull[k]))
+                else:
+                    while proj_n(hull[(j_top + 1) % n_h]) >= proj_n(hull[j_top]):
+                        j_top = (j_top + 1) % n_h
+                    while proj_u(hull[(j_right + 1) % n_h]) >= proj_u(hull[j_right]):
+                        j_right = (j_right + 1) % n_h
+                    while proj_u(hull[(j_left + 1) % n_h]) <= proj_u(hull[j_left]):
+                        j_left = (j_left + 1) % n_h
+
+                w = proj_u(hull[j_right]) - proj_u(hull[j_left])
+                h = proj_n(hull[j_top])
                 b_area = w * h
                 if best_box is None or b_area < best_box[0]:
-                    best_box = (b_area, ang, w, h, 0.5 * (min(xs) + max(xs)))
+                    best_box = (b_area, math.atan2(ey, ex), w, h)
             if best_box is not None and best_box[0] > EPS:
-                b_area, ang, w, h, _ = best_box
+                b_area, ang, w, h = best_box
                 fill_ratio = area / b_area
                 if 0.92 <= fill_ratio <= 1.05:
                     ca, sa = math.cos(ang), math.sin(ang)
@@ -734,20 +775,25 @@ def classify_subpath(sp: Subpath) -> ShapeClassification:
     )
 
 
-def classify_path(path: SVGPath) -> ShapeClassification:
+def classify_path(
+    path: SVGPath,
+    area: float | None = None,
+    length: float | None = None,
+) -> ShapeClassification:
     """Classify a full SVGPath (single or multi-subpath)."""
     if not path.subpaths:
         return ShapeClassification("empty")
     if len(path.subpaths) == 1:
-        return classify_subpath(path.subpaths[0])
+        return classify_subpath(path.subpaths[0], area=area, length=length)
 
     if len(path.subpaths) > 8:
+        total_area = area if area is not None else path_area(path)
         return ShapeClassification(
             kind="compound_path",
             properties={
                 "subpath_count": len(path.subpaths),
                 "segment_count": sum(len(sp.segments) for sp in path.subpaths),
-                "area": round(path_area(path), 4),
+                "area": round(total_area, 4),
             },
         )
 
@@ -763,6 +809,7 @@ def classify_path(path: SVGPath) -> ShapeClassification:
         dist = math.hypot(c0["x"] - c1["x"], c0["y"] - c1["y"])
         if dist <= max(1e-2, 1e-2 * max(r0, r1)):
             outer_r, inner_r = max(r0, r1), min(r0, r1)
+            total_area = area if area is not None else path_area(path)
             return ShapeClassification(
                 kind="annulus",
                 properties={
@@ -770,7 +817,7 @@ def classify_path(path: SVGPath) -> ShapeClassification:
                     "inner_radius": round(inner_r, 4),
                     "thickness": round(outer_r - inner_r, 4),
                     "center": c0,
-                    "area": round(path_area(path), 4),
+                    "area": round(total_area, 4),
                 },
             )
 
@@ -779,21 +826,24 @@ def classify_path(path: SVGPath) -> ShapeClassification:
         c0 = sub_classes[0].properties["center"]
         c1 = sub_classes[1].properties["center"]
         if math.hypot(c0["x"] - c1["x"], c0["y"] - c1["y"]) <= 1e-2:
+            total_area = area if area is not None else path_area(path)
             return ShapeClassification(
                 kind="hollow_rectangle",
                 properties={
                     "center": c0,
-                    "area": round(path_area(path), 4),
+                    "area": round(total_area, 4),
                     "subshapes": kinds,
                 },
             )
 
+    total_area = area if area is not None else path_area(path)
+    total_length = length if length is not None else path_length(path)
     return ShapeClassification(
         kind="compound_path",
         properties={
             "subpath_count": len(path.subpaths),
             "subshapes": kinds,
-            "area": round(path_area(path), 4),
-            "length": round(path_length(path), 4),
+            "area": round(total_area, 4),
+            "length": round(total_length, 4),
         },
     )

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .geometry import path_area, path_bbox, path_centroid, path_length
+from .geometry import path_area_and_centroid, path_bbox, path_length
 from .path import SVGPath
 from .shapes import ShapeClassification, classify_path
 from .transform import BBox, Matrix2D, Point, parse_transform, parse_viewbox, viewbox_transform
@@ -230,6 +230,7 @@ def parse_svg(xml_text: str) -> SVGDocument:
     css_rules = _parse_css_stylesheets(root)
 
     shapes: list[SVGShapeNode] = []
+    existing_ids: set[str] = set()
     groups: list[SVGGroupNode] = []
     auto_counter = 0
 
@@ -350,13 +351,15 @@ def parse_svg(xml_text: str) -> SVGDocument:
             world_p = local_p.transform(world_m)
             nid = next_id(tag, eid)
             # Ensure uniqueness if <use> clones an element with id
-            existing = {s.node_id for s in shapes}
-            if nid in existing:
+            if nid in existing_ids:
                 k = 2
-                while f"{nid}#{k}" in existing:
+                while f"{nid}#{k}" in existing_ids:
                     k += 1
                 nid = f"{nid}#{k}"
+            existing_ids.add(nid)
 
+            area, centroid = path_area_and_centroid(world_p)
+            length = path_length(world_p)
             node = SVGShapeNode(
                 node_id=nid,
                 tag=tag,
@@ -368,10 +371,10 @@ def parse_svg(xml_text: str) -> SVGDocument:
                 local_path=local_p,
                 world_path=world_p,
                 bbox=path_bbox(world_p),
-                centroid=path_centroid(world_p),
-                area=path_area(world_p),
-                length=path_length(world_p),
-                shape=classify_path(world_p),
+                centroid=centroid,
+                area=area,
+                length=length,
+                shape=classify_path(world_p, area=area, length=length),
                 styles=styles,
                 attributes={k: v for k, v in el.attrib.items()},
             )
