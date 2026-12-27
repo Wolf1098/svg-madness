@@ -1,7 +1,9 @@
 {
   "name": "svg-madness",
+  "displayName": "SVG Madness",
   "version": "0.1.0",
   "description": "SVG geometric reasoning, analysis, precision editing, and vector cleanup via MCP servers and agent skills.",
+  "logo": "assets/logo.svg",
   "author": "tyell",
   "repository": "https://github.com/wolf1098/svg-madness",
   "suggestedPrompts": [
