@@ -12,6 +12,7 @@ from .cli import analyze_d_string
 from .editor import SVGEditor
 from .geometry import intersect_paths
 from .parser import parse_svg
+from .recognizers import list_recognizers, run_recognizers
 from .relations import analyze_pair, should_analyze_relations
 from .report import build_scene_report, format_report_summary, validate_document
 
@@ -170,6 +171,26 @@ _TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "svg_recognize",
+        "description": "Run extensible pure-SVG vector OCR / recognition plugins (symbols, barcodes/QR, connectors, outlined glyphs, fractals/spirals/waves, higher-dimensional polytopes/grids, shaders/alpha/transparency) with paginated output and zero rasterization.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "svg": {"type": "string"},
+                "svg_path": {"type": "string"},
+                "modes": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Recognizer modes to run (default all): 'symbols', 'barcodes', 'connectors', 'glyphs', 'fractals', 'polytopes', 'shading'.",
+                },
+                "target_ids": {"type": "array", "items": {"type": "string"}},
+                "limit": {"type": "integer", "default": 50},
+                "offset": {"type": "integer", "default": 0},
+                "options": {"type": "object", "description": "Optional recognizer-specific options (e.g. max_gap, min_confidence)."},
+            },
+        },
+    },
 ]
 
 
@@ -286,6 +307,18 @@ def _call_tool(name: str, args: dict[str, Any]) -> str:
             max_split_parts=args.get("max_split_parts"),
         )
         return _emit_editor_output(ed, args, extra={"cleanup_stats": stats})
+
+    if name == "svg_recognize":
+        doc = parse_svg(_load_svg_arg(args))
+        res = run_recognizers(
+            doc,
+            modes=args.get("modes"),
+            target_ids=args.get("target_ids"),
+            limit=int(args.get("limit", 50)),
+            offset=int(args.get("offset", 0)),
+            options=args.get("options"),
+        )
+        return json.dumps(res, indent=2)
 
     raise ValueError(f"Unknown tool: {name!r}")
 

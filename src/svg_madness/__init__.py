@@ -33,6 +33,7 @@ from .geometry import (
 )
 from .parser import SVGDocument, SVGGroupNode, SVGShapeNode, parse_svg, parse_svg_file
 from .path import ArcSegment, CubicBezier, LineSegment, QuadraticBezier, Subpath, SVGPath
+from .recognizers import list_recognizers, register_recognizer, run_recognizers
 from .relations import (
     CompositionGroup,
     PairRelation,
@@ -88,9 +89,12 @@ __all__ = [
     "inspect_svg_json",
     "intersect_paths",
     "intersect_segments",
+    "list_recognizers",
     "overlap_area",
     "overlap_iou",
     "query_shapes",
+    "register_recognizer",
+    "run_recognizers",
     "simplify_path",
     "smooth_path",
     "split_compound_path_with_holes",

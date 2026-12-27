@@ -20,6 +20,7 @@ from .geometry import (
 )
 from .parser import parse_svg
 from .path import SVGPath
+from .recognizers import run_recognizers
 from .relations import analyze_pair, should_analyze_relations
 from .report import build_scene_report, format_report_summary
 
@@ -131,6 +132,13 @@ def main(argv: list[str] | None = None) -> int:
     p_clean.add_argument("--corner-angle", type=float, default=38.0, metavar="DEG", help="Corner detection threshold in degrees for --smooth.")
     p_clean.add_argument("--split", action="store_true", help="Split compound paths into separate shapes (keeping holes with outer shells).")
     p_clean.add_argument("--flatten", action="store_true", help="Bake nested layer/group transforms into coordinates.")
+
+    # recognize
+    p_rec = sub.add_parser("recognize", help="Run pure-SVG vector OCR recognizers (symbols, barcodes, connectors, glyphs).")
+    p_rec.add_argument("source", help="Path to SVG file or '-' for stdin.")
+    p_rec.add_argument("--modes", help="Comma-separated modes (e.g. symbols,barcodes,connectors,glyphs). Defaults to all.")
+    p_rec.add_argument("--limit", type=int, default=50, help="Max detections to return (default 50).")
+    p_rec.add_argument("--offset", type=int, default=0, help="Pagination offset (default 0).")
 
     args = parser.parse_args(argv)
 
@@ -250,6 +258,13 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.output).write_text(out_xml, encoding="utf-8")
         else:
             print(out_xml)
+        return 0
+
+    if args.command == "recognize":
+        doc = parse_svg(_read_svg_input(args.source))
+        modes = [m.strip() for m in args.modes.split(",") if m.strip()] if args.modes else None
+        res = run_recognizers(doc, modes=modes, limit=args.limit, offset=args.offset)
+        print(json.dumps(res, indent=2))
         return 0
 
     return 1

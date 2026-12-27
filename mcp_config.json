@@ -2,11 +2,11 @@
   "mcpServers": {
     "svg-madness": {
       "command": "uvx",
-      "args": ["--from", "svg-madness", "svg-madness-mcp"]
+      "args": ["--from", "git+https://github.com/wolf1098/svg-madness.git", "svg-madness-mcp"]
     },
     "svg-vector-cleanup": {
       "command": "uvx",
-      "args": ["--from", "svg-madness", "svg-cleanup-mcp"]
+      "args": ["--from", "git+https://github.com/wolf1098/svg-madness.git", "svg-cleanup-mcp"]
     }
   }
 }

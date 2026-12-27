@@ -27,7 +27,21 @@ _UNIT_SCALE = {
 _POINTS_NUM_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 _GEOMETRY_TAGS = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"}
-_STYLE_ATTRS = ("fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity", "fill-rule", "display", "visibility")
+_STYLE_ATTRS = (
+    "fill",
+    "stroke",
+    "stroke-width",
+    "opacity",
+    "fill-opacity",
+    "stroke-opacity",
+    "fill-rule",
+    "display",
+    "visibility",
+    "filter",
+    "mix-blend-mode",
+    "mask",
+    "clip-path",
+)
 
 
 def _local_tag(tag: str) -> str:
