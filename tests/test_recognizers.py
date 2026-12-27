@@ -142,11 +142,20 @@ class TestRecognizers(unittest.TestCase):
             return False
 
         fmt_coords = [(8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5), (8, 7), (8, 8), (7, 8), (5, 8), (4, 8), (3, 8), (2, 8), (1, 8), (0, 8)]
+        # EC=L (01), Mask=0 (000) -> 01000... XOR 0x5412 -> raw format = 0x7412? Wait:
+        # Format bits before XOR: (0b01 << 13) | (0b000 << 10) = 0x2000; 0x2000 ^ 0x5412 = 0x7412
         for i, (fr, fc) in enumerate(fmt_coords):
-            grid[fr][fc] = (0x5412 >> (14 - i)) & 1
+            grid[fr][fc] = (0x7412 >> (14 - i)) & 1
 
-        msg = b"ZXING_V7_OK"
-        payload_bits = [0, 1, 0, 0] + [int(b) for b in f"{len(msg):08b}"] + [int(b) for ch in msg for b in f"{ch:08b}"]
+        # Build full 156 data bytes (2 interleaved blocks of 78 bytes for Version 7-L)
+        msg = b"ZXING_V7_INTERLEAVED_OK"
+        raw_bits = [0, 1, 0, 0] + [int(b) for b in f"{len(msg):08b}"] + [int(b) for ch in msg for b in f"{ch:08b}"]
+        while len(raw_bits) < 156 * 8:
+            raw_bits.append(0)
+        lin_bytes = [int("".join(str(raw_bits[i * 8 + j]) for j in range(8)), 2) for i in range(156)]
+        b0, b1 = lin_bytes[:78], lin_bytes[78:]
+        interleaved_bytes = [x for pair in zip(b0, b1) for x in pair]
+        payload_bits = [(bv >> sh) & 1 for bv in interleaved_bytes for sh in range(7, -1, -1)]
         bi = 0
         col = N - 1
         up = True
@@ -173,7 +182,7 @@ class TestRecognizers(unittest.TestCase):
         hit = res["detections"][0]
         self.assertEqual(hit["version"], 7)
         self.assertEqual(hit["grid_size"], 45)
-        self.assertEqual(hit["decoded_text"], "ZXING_V7_OK")
+        self.assertEqual(hit["decoded_text"], "ZXING_V7_INTERLEAVED_OK")
 
     def test_connectors_flowchart_graph(self) -> None:
         svg = """

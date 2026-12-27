@@ -137,6 +137,94 @@ def _unmask_qr_bit(mask_id: int, r: int, c: int, bit: int) -> int:
     return bit ^ (1 if cond else 0)
 
 
+# ISO/IEC 18004 data block layout per (version, ec_level): (b1, d1, b2, d2)
+# b1 blocks of d1 data codewords, followed by b2 blocks of d2 data codewords.
+_QR_DATA_BLOCKS: dict[int, dict[str, tuple[int, int, int, int]]] = {
+    1: {"L": (1, 19, 0, 0), "M": (1, 16, 0, 0), "Q": (1, 13, 0, 0), "H": (1, 9, 0, 0)},
+    2: {"L": (1, 34, 0, 0), "M": (1, 28, 0, 0), "Q": (1, 22, 0, 0), "H": (1, 16, 0, 0)},
+    3: {"L": (1, 55, 0, 0), "M": (1, 44, 0, 0), "Q": (2, 17, 0, 0), "H": (2, 13, 0, 0)},
+    4: {"L": (1, 80, 0, 0), "M": (2, 32, 0, 0), "Q": (2, 24, 0, 0), "H": (4, 9, 0, 0)},
+    5: {"L": (1, 108, 0, 0), "M": (2, 43, 0, 0), "Q": (2, 15, 2, 16), "H": (2, 11, 2, 12)},
+    6: {"L": (2, 68, 0, 0), "M": (4, 27, 0, 0), "Q": (4, 19, 0, 0), "H": (4, 15, 0, 0)},
+    7: {"L": (2, 78, 0, 0), "M": (4, 31, 0, 0), "Q": (2, 14, 4, 15), "H": (4, 13, 1, 14)},
+    8: {"L": (2, 97, 0, 0), "M": (2, 38, 2, 39), "Q": (4, 18, 2, 19), "H": (4, 14, 2, 15)},
+    9: {"L": (2, 116, 0, 0), "M": (3, 36, 2, 37), "Q": (4, 16, 4, 17), "H": (4, 12, 4, 13)},
+    10: {"L": (2, 68, 2, 69), "M": (4, 43, 1, 44), "Q": (6, 19, 2, 20), "H": (6, 15, 2, 16)},
+    11: {"L": (4, 81, 0, 0), "M": (1, 50, 4, 51), "Q": (4, 22, 4, 23), "H": (3, 12, 8, 13)},
+    12: {"L": (2, 92, 2, 93), "M": (6, 36, 2, 37), "Q": (4, 20, 6, 21), "H": (7, 14, 4, 15)},
+    13: {"L": (4, 107, 0, 0), "M": (8, 37, 1, 38), "Q": (8, 20, 4, 21), "H": (12, 11, 4, 12)},
+    14: {"L": (3, 115, 1, 116), "M": (4, 40, 5, 41), "Q": (11, 16, 5, 17), "H": (11, 12, 5, 13)},
+    15: {"L": (5, 87, 1, 88), "M": (5, 41, 5, 42), "Q": (5, 24, 7, 25), "H": (11, 12, 7, 13)},
+    16: {"L": (5, 98, 1, 99), "M": (7, 45, 3, 46), "Q": (15, 19, 2, 20), "H": (3, 15, 13, 16)},
+    17: {"L": (1, 107, 5, 108), "M": (10, 46, 1, 47), "Q": (1, 22, 15, 23), "H": (2, 14, 17, 15)},
+    18: {"L": (5, 120, 1, 121), "M": (9, 43, 4, 44), "Q": (17, 22, 1, 23), "H": (2, 14, 19, 15)},
+    19: {"L": (3, 113, 4, 114), "M": (3, 44, 11, 45), "Q": (17, 21, 4, 22), "H": (9, 13, 16, 14)},
+    20: {"L": (3, 107, 5, 108), "M": (3, 41, 13, 42), "Q": (15, 24, 5, 25), "H": (15, 15, 10, 16)},
+    21: {"L": (4, 116, 4, 117), "M": (17, 42, 0, 0), "Q": (17, 22, 6, 23), "H": (19, 16, 6, 17)},
+    22: {"L": (2, 111, 7, 112), "M": (17, 46, 0, 0), "Q": (7, 24, 16, 25), "H": (34, 13, 0, 0)},
+    23: {"L": (4, 121, 5, 122), "M": (4, 47, 14, 48), "Q": (11, 24, 14, 25), "H": (16, 15, 14, 16)},
+    24: {"L": (6, 117, 4, 118), "M": (6, 45, 14, 46), "Q": (11, 24, 16, 25), "H": (30, 16, 2, 17)},
+    25: {"L": (8, 106, 4, 107), "M": (8, 47, 13, 48), "Q": (7, 24, 22, 25), "H": (22, 15, 13, 16)},
+    26: {"L": (10, 114, 2, 115), "M": (19, 46, 4, 47), "Q": (28, 22, 6, 23), "H": (33, 16, 4, 17)},
+    27: {"L": (8, 122, 4, 123), "M": (22, 45, 3, 46), "Q": (8, 23, 26, 24), "H": (12, 15, 28, 16)},
+    28: {"L": (3, 117, 10, 118), "M": (3, 45, 23, 46), "Q": (4, 24, 31, 25), "H": (11, 15, 31, 16)},
+    29: {"L": (7, 116, 7, 117), "M": (21, 45, 7, 46), "Q": (1, 23, 37, 24), "H": (19, 15, 26, 16)},
+    30: {"L": (5, 115, 10, 116), "M": (19, 47, 10, 48), "Q": (15, 24, 25, 25), "H": (23, 15, 25, 16)},
+    31: {"L": (13, 115, 3, 116), "M": (2, 46, 29, 47), "Q": (42, 24, 1, 25), "H": (23, 15, 28, 16)},
+    32: {"L": (17, 115, 0, 0), "M": (10, 46, 23, 47), "Q": (10, 24, 35, 25), "H": (19, 15, 35, 16)},
+    33: {"L": (17, 115, 1, 116), "M": (14, 46, 21, 47), "Q": (29, 24, 19, 25), "H": (11, 15, 46, 16)},
+    34: {"L": (13, 115, 6, 116), "M": (14, 46, 23, 47), "Q": (44, 24, 7, 25), "H": (59, 16, 1, 17)},
+    35: {"L": (12, 121, 7, 122), "M": (12, 47, 26, 48), "Q": (39, 24, 14, 25), "H": (22, 15, 41, 16)},
+    36: {"L": (6, 121, 14, 122), "M": (6, 47, 34, 48), "Q": (46, 24, 10, 25), "H": (2, 15, 64, 16)},
+    37: {"L": (17, 122, 4, 123), "M": (29, 46, 14, 47), "Q": (49, 24, 10, 25), "H": (24, 15, 46, 16)},
+    38: {"L": (4, 122, 18, 123), "M": (13, 46, 32, 47), "Q": (48, 24, 14, 25), "H": (42, 15, 32, 16)},
+    39: {"L": (20, 117, 4, 118), "M": (40, 47, 7, 48), "Q": (43, 24, 22, 25), "H": (10, 15, 67, 16)},
+    40: {"L": (19, 118, 6, 119), "M": (18, 47, 31, 48), "Q": (34, 24, 34, 25), "H": (20, 15, 61, 16)},
+}
+
+
+def _deinterleave_qr_bits(bits: list[int], ver: int, ec_level: str) -> list[int]:
+    """De-interleave multi-block QR data codewords back into linear payload bits."""
+    spec = _QR_DATA_BLOCKS.get(ver, {}).get(ec_level)
+    if not spec:
+        return bits
+    b1, d1, b2, d2 = spec
+    total_blocks = b1 + b2
+    if total_blocks <= 1:
+        return bits
+
+    total_data_cw = b1 * d1 + b2 * d2
+    n_bytes = len(bits) // 8
+    if n_bytes < total_data_cw:
+        return bits
+
+    raw_bytes = [0] * n_bytes
+    for i in range(n_bytes):
+        val = 0
+        base = i * 8
+        for j in range(8):
+            val = (val << 1) | bits[base + j]
+        raw_bytes[i] = val
+
+    blocks: list[list[int]] = [[] for _ in range(total_blocks)]
+    idx = 0
+    for _ in range(d1):
+        for blk in range(total_blocks):
+            blocks[blk].append(raw_bytes[idx])
+            idx += 1
+    if d2 > d1:
+        for blk in range(b1, total_blocks):
+            blocks[blk].append(raw_bytes[idx])
+            idx += 1
+
+    out_bits: list[int] = []
+    for blk_bytes in blocks:
+        for byte_val in blk_bytes:
+            for sh in range(7, -1, -1):
+                out_bits.append((byte_val >> sh) & 1)
+    return out_bits
+
+
 def _decode_qr_matrix(mat: list[list[int]]) -> str | None:
     """Decode standard QR bitstream (ECC ignored for clean vector SVG) for numeric/alphanumeric/byte."""
     n = len(mat)
@@ -155,6 +243,8 @@ def _decode_qr_matrix(mat: list[list[int]]) -> str | None:
     for b in fmt_bits:
         fmt_val = (fmt_val << 1) | b
     fmt_val ^= 0x5412  # XOR mask 101010000010010
+    ec_bits = (fmt_val >> 13) & 0x3
+    ec_level = {1: "L", 0: "M", 3: "Q", 2: "H"}.get(ec_bits, "L")
     mask_id = (fmt_val >> 10) & 0x7
 
     ver = (n - 21) // 4 + 1
@@ -208,6 +298,9 @@ def _decode_qr_matrix(mat: list[list[int]]) -> str | None:
     if len(bits) < 16:
         return None
 
+    ver = (n - 21) // 4 + 1
+    bits = _deinterleave_qr_bits(bits, ver, ec_level)
+
     def read_int(pos: int, k: int) -> tuple[int, int]:
         v = 0
         for i in range(k):
@@ -215,7 +308,6 @@ def _decode_qr_matrix(mat: list[list[int]]) -> str | None:
         return v, pos + k
 
     mode, pos = read_int(0, 4)
-    ver = (n - 21) // 4 + 1
     if mode == 4:  # Byte mode
         cc_bits = 8 if ver <= 9 else 16
         if pos + cc_bits > len(bits):
