@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -354,7 +355,19 @@ def make_rpc_handler(
 handle_rpc_request = make_rpc_handler("svg-madness", _TOOLS, _call_tool)
 
 
-def run_stdio_server(handler: Any) -> int:
+def run_stdio_server(
+    handler: Any,
+    *,
+    prog: str | None = None,
+    description: str | None = None,
+    argv: list[str] | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=description or "Stdio MCP JSON-RPC server (reads JSON-RPC lines from stdin).",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s 0.1.0")
+    parser.parse_args(argv)
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -373,8 +386,13 @@ def run_stdio_server(handler: Any) -> int:
     return 0
 
 
-def main() -> int:
-    return run_stdio_server(handle_rpc_request)
+def main(argv: list[str] | None = None) -> int:
+    return run_stdio_server(
+        handle_rpc_request,
+        prog="svg-madness-mcp",
+        description="Stdio MCP server for SVG geometric reasoning, analysis, validation, and precision editing.",
+        argv=argv,
+    )
 
 
 if __name__ == "__main__":

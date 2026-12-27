@@ -146,8 +146,13 @@ def _call_cleanup_tool(name: str, args: dict[str, Any]) -> str:
 handle_cleanup_rpc_request = make_rpc_handler("svg-vector-cleanup", _CLEANUP_TOOLS, _call_cleanup_tool)
 
 
-def main() -> int:
-    return run_stdio_server(handle_cleanup_rpc_request)
+def main(argv: list[str] | None = None) -> int:
+    return run_stdio_server(
+        handle_cleanup_rpc_request,
+        prog="svg-cleanup-mcp",
+        description="Stdio MCP server for pure-SVG vector cleanup, shape querying, and mesh dissolving.",
+        argv=argv,
+    )
 
 
 if __name__ == "__main__":

@@ -237,6 +237,18 @@ class TestCLIAndMCP(unittest.TestCase):
         s_data = json.loads(s_resp["result"]["content"][0]["text"])
         self.assertEqual(s_data["sanitize_stats"]["out_of_viewbox_removed"], ["far"])
 
+    def test_mcp_cli_help_and_rejects_bad_flags(self) -> None:
+        from svg_madness.cleanup_mcp_server import main as cleanup_main
+        from svg_madness.mcp_server import main as mcp_main
+
+        for fn in (mcp_main, cleanup_main):
+            with self.assertRaises(SystemExit) as cm_help:
+                fn(["--help"])
+            self.assertEqual(cm_help.exception.code, 0)
+            with self.assertRaises(SystemExit) as cm_bad:
+                fn(["--bogus-flag"])
+            self.assertEqual(cm_bad.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
