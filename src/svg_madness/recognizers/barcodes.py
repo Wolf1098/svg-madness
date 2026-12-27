@@ -157,7 +157,20 @@ def _decode_qr_matrix(mat: list[list[int]]) -> str | None:
     fmt_val ^= 0x5412  # XOR mask 101010000010010
     mask_id = (fmt_val >> 10) & 0x7
 
-    # Function pattern mask (version 1..6 basic: 3 finders + timing + dark module)
+    ver = (n - 21) // 4 + 1
+    align_centers: list[int] = []
+    if ver >= 2:
+        num_align = ver // 7 + 2
+        last_c = n - 7
+        if num_align == 2:
+            align_centers = [6, last_c]
+        else:
+            step = (last_c - 6 + num_align - 2) // (num_align - 1)
+            if step % 2 == 1:
+                step += 1
+            align_centers = [6] + [last_c - step * i for i in range(num_align - 2, -1, -1)]
+
+    # Function pattern mask (versions 1..40: 3 finders + timing + alignment patterns + version info)
     def is_func(r: int, c: int) -> bool:
         if r <= 8 and c <= 8:
             return True
@@ -167,8 +180,14 @@ def _decode_qr_matrix(mat: list[list[int]]) -> str | None:
             return True
         if r == 6 or c == 6:
             return True
-        if n >= 25 and (n - 9 <= r <= n - 5) and (n - 9 <= c <= n - 5):
+        if ver >= 7 and ((r < 6 and n - 11 <= c <= n - 9) or (c < 6 and n - 11 <= r <= n - 9)):
             return True
+        for ar in align_centers:
+            for ac in align_centers:
+                if (ar == 6 and ac == 6) or (ar == 6 and ac == n - 7) or (ar == n - 7 and ac == 6):
+                    continue
+                if abs(r - ar) <= 2 and abs(c - ac) <= 2:
+                    return True
         return False
 
     bits: list[int] = []
@@ -276,6 +295,49 @@ def _detect_qr_codes(shapes: list[SVGShapeNode]) -> list[dict[str, Any]]:
     for fbb, m in finders:
         if not any(fbb.center.distance_to(ubb.center) < 0.5 * fbb.width for ubb, _ in uniq):
             uniq.append((fbb, m))
+
+    # Fallback for naive per-module <rect> QR SVGs (no merged 7u/3u finder paths)
+    if len(uniq) < 3 and len(squares) >= 33:
+        buckets: dict[float, list[BBox]] = {}
+        for bb, _ in squares:
+            placed = False
+            for k, lst in buckets.items():
+                if abs(bb.width - k) <= 0.1 * k:
+                    lst.append(bb)
+                    placed = True
+                    break
+            if not placed:
+                buckets[bb.width] = [bb]
+        best_bucket = max(buckets.values(), key=len)
+        if len(best_bucket) >= 33:
+            m_mod = sum(b.width for b in best_bucket) / len(best_bucket)
+            x0_min = min(b.min_x for b in best_bucket)
+            y0_min = min(b.min_y for b in best_bucket)
+            occ = {
+                (int(round((b.min_y - y0_min) / m_mod)), int(round((b.min_x - x0_min) / m_mod)))
+                for b in best_bucket
+            }
+            for r0, c0 in sorted(occ):
+                if (r0 + 6, c0 + 6) not in occ or (r0 + 3, c0 + 3) not in occ or (r0 + 1, c0 + 1) in occ:
+                    continue
+                ok = True
+                for dr in range(7):
+                    for dc in range(7):
+                        want = (dr in (0, 6) or dc in (0, 6)) or (2 <= dr <= 4 and 2 <= dc <= 4)
+                        if ((r0 + dr, c0 + dc) in occ) != want:
+                            ok = False
+                            break
+                    if not ok:
+                        break
+                if ok:
+                    fbb = BBox(
+                        x0_min + c0 * m_mod,
+                        y0_min + r0 * m_mod,
+                        x0_min + (c0 + 7) * m_mod,
+                        y0_min + (r0 + 7) * m_mod,
+                    )
+                    if not any(fbb.center.distance_to(ubb.center) < 0.5 * fbb.width for ubb, _ in uniq):
+                        uniq.append((fbb, m_mod))
 
     if len(uniq) < 3:
         return []

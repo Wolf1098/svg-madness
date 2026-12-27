@@ -112,6 +112,69 @@ class TestRecognizers(unittest.TestCase):
         self.assertEqual(qr_hit["grid_size"], 21)
         self.assertEqual(qr_hit["decoded_text"], "HI")
 
+    def test_qr_per_module_rects_and_version_7(self) -> None:
+        # 1. Version 7 (45x45) QR with per-module <rect>s (no merged finder paths), 6 alignment patterns, and version-info blocks
+        N = 45
+        m = 4.0
+        grid = [[0] * N for _ in range(N)]
+
+        def draw_finder(r0: int, c0: int) -> None:
+            for r in range(7):
+                for c in range(7):
+                    grid[r0 + r][c0 + c] = 1 if ((r in (0, 6) or c in (0, 6)) or (2 <= r <= 4 and 2 <= c <= 4)) else 0
+
+        draw_finder(0, 0)
+        draw_finder(0, N - 7)
+        draw_finder(N - 7, 0)
+        align_centers = (6, 22, 38)
+
+        def is_func(r: int, c: int) -> bool:
+            if (r <= 8 and c <= 8) or (r <= 8 and c >= N - 8) or (r >= N - 8 and c <= 8) or r == 6 or c == 6:
+                return True
+            if (r < 6 and N - 11 <= c <= N - 9) or (c < 6 and N - 11 <= r <= N - 9):
+                return True
+            for ar in align_centers:
+                for ac in align_centers:
+                    if (ar == 6 and ac == 6) or (ar == 6 and ac == 38) or (ar == 38 and ac == 6):
+                        continue
+                    if abs(r - ar) <= 2 and abs(c - ac) <= 2:
+                        return True
+            return False
+
+        fmt_coords = [(8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5), (8, 7), (8, 8), (7, 8), (5, 8), (4, 8), (3, 8), (2, 8), (1, 8), (0, 8)]
+        for i, (fr, fc) in enumerate(fmt_coords):
+            grid[fr][fc] = (0x5412 >> (14 - i)) & 1
+
+        msg = b"ZXING_V7_OK"
+        payload_bits = [0, 1, 0, 0] + [int(b) for b in f"{len(msg):08b}"] + [int(b) for ch in msg for b in f"{ch:08b}"]
+        bi = 0
+        col = N - 1
+        up = True
+        while col > 0 and bi < len(payload_bits):
+            if col == 6:
+                col -= 1
+            for r in (range(N - 1, -1, -1) if up else range(N)):
+                for dc in (0, -1):
+                    c = col + dc
+                    if not is_func(r, c) and bi < len(payload_bits):
+                        grid[r][c] = payload_bits[bi] ^ (1 if (r + c) % 2 == 0 else 0)
+                        bi += 1
+            up = not up
+            col -= 2
+
+        # Emit strictly 1x1 <rect>s for EVERY dark module (including finders)
+        rects = [
+            f'<rect x="{c*m}" y="{r*m}" width="{m}" height="{m}" fill="#000"/>'
+            for r in range(N) for c in range(N) if grid[r][c] == 1
+        ]
+        svg_v7 = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {N*m} {N*m}">{"".join(rects)}</svg>'
+        res = run_recognizers(parse_svg(svg_v7), modes=["barcodes"])
+        self.assertEqual(len(res["detections"]), 1)
+        hit = res["detections"][0]
+        self.assertEqual(hit["version"], 7)
+        self.assertEqual(hit["grid_size"], 45)
+        self.assertEqual(hit["decoded_text"], "ZXING_V7_OK")
+
     def test_connectors_flowchart_graph(self) -> None:
         svg = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100">
